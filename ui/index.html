@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" />
+  <title>Griffin PowerMate</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark"><span></span></div><div><strong>PowerMate</strong><small>CONTROL CENTER</small></div></div>
+      <div class="section-label">DEVICE</div>
+      <div class="device-card"><div class="device-icon">◉</div><div class="device-copy"><strong>Griffin PowerMate</strong><span id="device-status">Connecting…</span></div><i id="status-dot" class="status-dot"></i></div>
+      <div class="section-label profile-label">PROFILES <button id="add-profile" class="icon-button" title="Add profile">+</button></div>
+      <div id="profile-list" class="profile-list"></div>
+      <div class="sidebar-bottom"><div class="version">NATIVE EDITION <span>0.1.0</span></div><div class="mini-status"><span id="engine-dot" class="status-dot"></span><span id="engine-status">Engine starting</span></div></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div><div class="eyebrow">GRIFFIN HARDWARE</div><h1 id="page-title">Bindings</h1></div><div class="top-actions"><span id="save-state" class="save-state">All changes saved</span><button id="pause-engine" class="button ghost">Pause</button><button id="reload" class="button ghost">Reload</button><button id="save" class="button primary">Save changes</button></div></header>
+
+      <nav class="tabs" aria-label="Settings sections">
+        <button class="tab active" data-page="bindings">Bindings</button>
+        <button class="tab" data-page="led">LED</button>
+        <button class="tab" data-page="timing">Timing</button>
+        <button class="tab" data-page="general">General</button>
+      </nav>
+
+      <section id="page-bindings" class="page active">
+        <div class="page-intro"><div><h2>Gesture mapping</h2><p>Choose what each turn or button gesture should do.</p></div><span class="pill">8 INPUTS</span></div>
+        <div class="binding-header"><span>INPUT</span><span>ACTION</span><span>PARAMETERS</span></div>
+        <div id="bindings" class="bindings"></div>
+      </section>
+
+      <section id="page-led" class="page">
+        <div class="page-intro"><div><h2>LED behaviour</h2><p>Control the blue indicator on your PowerMate.</p></div><span class="pill">LIVE CONTROL</span></div>
+        <div class="settings-card">
+          <div class="setting-row"><div><strong>LED mode</strong><small>Select how the indicator behaves.</small></div><select id="led-mode"><option value="volume">Volume tracking</option><option value="solid">Solid</option><option value="pulse">Pulse</option><option value="flash">Flash</option><option value="off">Off</option></select></div>
+          <div class="setting-row"><div><strong>Brightness</strong><small>Used by solid mode.</small></div><div class="range-wrap"><input id="led-brightness" type="range" min="0" max="1" step="0.01"><output id="led-brightness-value">100%</output></div></div>
+          <div class="setting-row"><div><strong>Pulse speed</strong><small>Higher values pulse faster.</small></div><div class="range-wrap"><input id="led-pulse" type="range" min="0" max="510" step="1"><output id="led-pulse-value">255</output></div></div>
+          <div class="setting-row"><div><strong>Fade delay</strong><small>Wait before fading after a volume change.</small></div><input id="led-fade-delay" class="number-input" type="number" min="0" max="30" step="0.1"></div>
+          <div class="setting-row"><div><strong>Fade duration</strong><small>Time to fade to off.</small></div><input id="led-fade-speed" class="number-input" type="number" min="0.05" max="30" step="0.1"></div>
+          <div class="setting-row"><div><strong>Flash on / off</strong><small>Milliseconds.</small></div><div class="pair-inputs"><input id="led-flash-on" class="number-input" type="number" min="1"><input id="led-flash-off" class="number-input" type="number" min="1"></div></div>
+          <div class="card-footer"><button id="test-led" class="button ghost">Test LED</button><span class="hint">Changes are previewed on the connected device.</span></div>
+        </div>
+      </section>
+
+      <section id="page-timing" class="page">
+        <div class="page-intro"><div><h2>Gesture timing</h2><p>Adjust click recognition and rotation response.</p></div><span class="pill">INPUT ENGINE</span></div>
+        <div class="settings-card">
+          <div class="setting-row"><div><strong>Multi-click window</strong><small>Maximum time between clicks in a sequence.</small></div><div class="unit-input"><input id="multi-click" class="number-input" type="number" min="80" max="1000"><span>ms</span></div></div>
+          <div class="setting-row"><div><strong>Long press threshold</strong><small>Time the button must remain pressed.</small></div><div class="unit-input"><input id="long-press" class="number-input" type="number" min="200" max="3000"><span>ms</span></div></div>
+          <div class="setting-row"><div><strong>Rotation sensitivity</strong><small>Multiplier applied to hardware rotation deltas.</small></div><div class="range-wrap"><input id="rotation-sensitivity" type="range" min="0.1" max="5" step="0.1"><output id="rotation-sensitivity-value">1.0×</output></div></div>
+        </div>
+      </section>
+
+      <section id="page-general" class="page">
+        <div class="page-intro"><div><h2>Application</h2><p>Startup, device recovery and diagnostics.</p></div><span class="pill">WINDOWS</span></div>
+        <div class="settings-card">
+          <div class="setting-row"><div><strong>Start with Windows</strong><small>Launch quietly in the system tray after sign-in.</small></div><label class="switch"><input id="startup" type="checkbox"><span></span></label></div>
+          <div class="setting-row"><div><strong>Run in background</strong><small>Closing the window keeps the engine running in the tray.</small></div><span class="readonly-value">Enabled</span></div>
+          <div class="setting-row"><div><strong>USB connection</strong><small id="usb-detail">Waiting for device status.</small></div><span id="usb-state" class="pill neutral">Searching</span></div>
+          <div class="setting-row"><div><strong>USB driver</strong><small>Requires WinUSB. If you previously installed libusb-win32 for the Java utility, replace it with WinUSB for this application.</small></div><button id="install-driver" class="button ghost">Install / repair</button></div>
+          <div class="setting-row"><div><strong>Configuration folder</strong><small>Settings are stored in your Windows user profile.</small></div><span class="readonly-value">%APPDATA%\GriffinPowerMate</span></div>
+          <div class="setting-row"><div><strong>Safety</strong><small>Native engine uses WinUSB and Windows system APIs. No third-party runtime DLLs.</small></div><span class="pill good">Minimal dependencies</span></div>
+        </div>
+        <div class="activity-card"><div class="activity-head"><div><h3>Activity</h3><p>Recent hardware and engine events.</p></div><button id="clear-log" class="button ghost small">Clear</button></div><div id="activity-log" class="activity-log"><div class="empty-log">Waiting for device events…</div></div></div>
+      </section>
+
+      <footer class="footer"><span>Griffin PowerMate <span class="muted">· Native Engine</span></span><span id="footer-status">Ready</span></footer>
+    </main>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

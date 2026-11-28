@@ -1,0 +1,5 @@
+
+Algorithm : SHA256
+Hash      : 666623E38D4E2C5AEE9EBCF8EC1753676F29E1ADAE3D0A9CB3C91FA0E8F48D34
+Path      : F:\HT_MATE\GriffinPowerMate_Tauri_CPP_v0.1.0_source\GriffinPowerMate_Native\release\GriffinPowerMate-Setup-x64.exe
+
