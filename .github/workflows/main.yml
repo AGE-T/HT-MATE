@@ -1,0 +1,209 @@
+name: Windows Native Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Build and audit Windows x64
+    # Keep the runner aligned with the project's local VS 2022 / MSVC toolchain.
+    # windows-latest is a moving alias and has moved to the VS 2026 image.
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, pinned commit
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned 2026-11-15 commit
+        with:
+          toolchain: 1.100.1
+          target: x86_64-pc-windows-msvc
+
+      - name: Validate repository inputs and configuration
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expectedZadigSha256 = '4ECAA95DF3DA3621486A043AEF8B3050B8BAFE7C901402871E816229EF82039B'
+
+          # CI must consume the reviewed lockfile committed to the repository.
+          if (-not (Test-Path 'src-tauri/Cargo.lock')) {
+            throw 'src-tauri/Cargo.lock is missing. Generate, review and commit it locally.'
+          }
+          git ls-files --error-unmatch -- src-tauri/Cargo.lock *> $null
+          if ($LASTEXITCODE -ne 0) {
+            throw 'src-tauri/Cargo.lock is not tracked by Git. Commit the reviewed lockfile.'
+          }
+
+          # Parse both Tauri JSON files before compiling. Also guard against the
+          # unsupported plugins.shell.scope field that previously caused startup panic.
+          $tauri = Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json -AsHashtable
+          $capability = Get-Content 'src-tauri/capabilities/default.json' -Raw | ConvertFrom-Json -AsHashtable
+
+          if (@($tauri.bundle.externalBin) -notcontains 'binaries/powermate-engine') {
+            throw 'Tauri externalBin must include binaries/powermate-engine.'
+          }
+          if ($null -ne $tauri.plugins -and $null -ne $tauri.plugins.shell -and
+              @($tauri.plugins.shell.Keys) -contains 'scope') {
+            throw 'Unsupported plugins.shell.scope found in tauri.conf.json. Put command permissions in capabilities/default.json.'
+          }
+
+          $permissionNames = @($capability.permissions | ForEach-Object {
+            if ($_ -is [string]) { $_ }
+            elseif ($_.identifier) { $_.identifier }
+          })
+          foreach ($requiredPermission in @(
+            'core:default',
+            'shell:allow-spawn',
+            'shell:allow-stdin-write',
+            'autostart:allow-is-enabled',
+            'autostart:allow-enable',
+            'autostart:allow-disable'
+          )) {
+            if ($permissionNames -notcontains $requiredPermission) {
+              throw "Required Tauri capability is missing: $requiredPermission"
+            }
+          }
+
+          # Keep the installer helper and the fetch helper pinned to the same
+          # verified official Zadig release hash. This catches the earlier typo.
+          foreach ($path in @('scripts/Fetch-Zadig.ps1', 'resources/Install-WinUSB.ps1')) {
+            if (-not (Test-Path $path)) { throw "Required driver helper is missing: $path" }
+            $content = Get-Content $path -Raw
+            if (-not $content.Contains($expectedZadigSha256)) {
+              throw "Zadig SHA-256 pin in $path does not match the reviewed release hash."
+            }
+          }
+
+          node --check ui/app.js
+          if ($LASTEXITCODE -ne 0) { throw 'ui/app.js failed JavaScript syntax validation.' }
+
+          Write-Host 'Repository inputs, Tauri config, capabilities, Zadig pins and UI syntax are valid.'
+
+      - name: Initialize Visual Studio, build, test, audit and package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-ExecutionPolicy -Scope Process Bypass -Force
+
+          # Each GitHub Actions run step gets a fresh process. Initialize the
+          # developer environment and invoke the build script in this same step.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw 'vswhere.exe was not found on the runner.' }
+
+          $vsInstall = & $vswhere -latest -products '*' `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($vsInstall)) {
+            throw 'Visual Studio with the x64 MSVC toolchain could not be located.'
+          }
+
+          $devShell = Join-Path $vsInstall 'Common7/Tools/Launch-VsDevShell.ps1'
+          if (-not (Test-Path $devShell)) { throw "Visual Studio developer shell not found: $devShell" }
+          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+
+          foreach ($tool in @('cl.exe', 'dumpbin.exe', 'msbuild.exe', 'cmake.exe', 'cargo.exe', 'rustc.exe')) {
+            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+              throw "Required build tool is not on PATH after Visual Studio initialization: $tool"
+            }
+          }
+
+          $rustVersion = (& rustc --version)
+          if ($rustVersion -notmatch '1\.100\.1') { throw "Unexpected Rust version: $rustVersion" }
+          $cmakeVersion = (& cmake --version | Select-Object -First 1)
+          if ($cmakeVersion -notmatch 'version\s+(\d+)\.(\d+)') { throw "Could not parse CMake version: $cmakeVersion" }
+          if ([int]$Matches[1] -lt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -lt 28)) {
+            throw "CMake 3.28 or newer is required. Found: $cmakeVersion"
+          }
+
+          Write-Host "Visual Studio: $vsInstall"
+          Write-Host $rustVersion
+          Write-Host $cmakeVersion
+          Get-Command cl.exe, dumpbin.exe, msbuild.exe | Select-Object Name, Source | Format-Table -AutoSize
+
+          # The local build script performs version checks before installing its
+          # Cargo subcommands. Preinstall missing binaries so a missing-subcommand
+          # probe cannot terminate PowerShell before the script reaches its fallback.
+          $cargoBin = Join-Path $env:USERPROFILE '.cargo/bin'
+          $cargoTools = @(
+            @{ Exe = 'cargo-tauri.exe'; Package = 'tauri-cli'; Version = '2.12.6' },
+            @{ Exe = 'cargo-audit.exe'; Package = 'cargo-audit'; Version = '0.23.0' },
+            @{ Exe = 'cargo-deny.exe'; Package = 'cargo-deny'; Version = '0.22.1' }
+          )
+          foreach ($tool in $cargoTools) {
+            $toolPath = Join-Path $cargoBin $tool.Exe
+            if (-not (Test-Path $toolPath)) {
+              Write-Host "Installing missing pinned Cargo tool: $($tool.Package) $($tool.Version)"
+              cargo install $tool.Package --version $tool.Version --locked
+              if ($LASTEXITCODE -ne 0) { throw "Failed to install $($tool.Package) $($tool.Version)" }
+            }
+          }
+
+          ./scripts/build-windows.ps1
+
+      - name: Verify release package and recorded SHA-256
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = 'release'
+          $installer = Join-Path $releaseDir 'GriffinPowerMate-Setup-x64.exe'
+          $requiredFiles = @(
+            $installer,
+            (Join-Path $releaseDir 'SHA256.txt'),
+            (Join-Path $releaseDir 'engine-dependencies.txt'),
+            (Join-Path $releaseDir 'Cargo.lock'),
+            (Join-Path $releaseDir 'cargo-metadata.json')
+          )
+
+          foreach ($path in $requiredFiles) {
+            if (-not (Test-Path $path -PathType Leaf)) { throw "Expected release file is missing: $path" }
+          }
+
+          $actualHash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToUpperInvariant()
+          $hashText = Get-Content (Join-Path $releaseDir 'SHA256.txt') -Raw
+          $match = [regex]::Match($hashText, '(?im)^\s*Hash\s*:\s*([A-F0-9]{64})\s*$')
+          if (-not $match.Success) { throw 'SHA256.txt does not contain a recognizable Hash entry.' }
+          if ($match.Groups[1].Value.ToUpperInvariant() -ne $actualHash) {
+            throw 'Installer SHA-256 does not match release/SHA256.txt.'
+          }
+
+          $metadata = Get-Content (Join-Path $releaseDir 'cargo-metadata.json') -Raw | ConvertFrom-Json
+          $dependencies = Get-Content (Join-Path $releaseDir 'engine-dependencies.txt') -Raw
+          foreach ($pattern in @('libusb', 'libgcc', 'libstdc\+\+', 'msvcr100', 'python[0-9]*', 'qt[0-9]')) {
+            if ($dependencies -match $pattern) { throw "Forbidden native dependency found in audit output: $pattern" }
+          }
+
+          Get-Item $requiredFiles | Select-Object Name, Length | Format-Table -AutoSize
+          Write-Host "Installer SHA-256 verified: $actualHash"
+
+      - name: Upload Windows installer and build evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, pinned commit
+        with:
+          name: GriffinPowerMate-Windows-x64-${{ github.run_number }}
+          path: |
+            release/GriffinPowerMate-Setup-x64.exe
+            release/SHA256.txt
+            release/engine-dependencies.txt
+            release/Cargo.lock
+            release/cargo-metadata.json
+          if-no-files-found: error
+          retention-days: 30
