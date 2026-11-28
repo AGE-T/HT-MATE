@@ -1,0 +1,33 @@
+# CMake / native builds
+/build/
+/out/
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/Testing/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+
+# Tauri / Rust build outputs
+/src-tauri/target/
+/src-tauri/binaries/*.exe
+/src-tauri/gen/
+
+# Local secrets and credentials: never commit these
+.env
+.env.*
+*.pat
+*token*.txt
+htmate.txt
+
+# Editor / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
