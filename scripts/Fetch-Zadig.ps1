@@ -78,4 +78,3 @@ namespace GriffinPowerMate {
 if (-not $SignatureVerified) { throw 'Zadig Authenticode signature could not be verified.' }
 
 Write-Host "Verified Zadig $ExpectedVersion, SHA-256 $ActualSha256, publisher $ExpectedSigner."
-
