@@ -1,30 +1,4 @@
-          # Prefer the documented VS 2022 Enterprise path on windows-2022.
-          # Use vswhere without the component filter as a fallback.
-          $vsCandidates = @()
-          $runnerVs2022 = Join-Path $env:ProgramFiles 'Microsoft Visual Studio/2022/Enterprise'
-
-          if (Test-Path $runnerVs2022) {
-            $vsCandidates += $runnerVs2022
-          }
-
-          $vsWhereCandidates = @(& $vswhere -latest -products '*' -property installationPath 2>$null)
-          if ($LASTEXITCODE -eq 0) {
-            $vsCandidates += $vsWhereCandidates
-          }
-
-          $vsInstall = $vsCandidates |
-            Where-Object {
-              $candidate = $_
-              (Test-Path (Join-Path $candidate 'Common7/Tools/Launch-VsDevShell.ps1')) -and
-              (Test-Path (Join-Path $candidate 'VC/Tools/MSVC'))
-            } |
-            Select-Object -Unique -First 1
-
-          if ([string]::IsNullOrWhiteSpace($vsInstall)) {
-            Write-Host 'Visual Studio installations reported by vswhere:'
-            & $vswhere -all -products '*' -property installationPath
-            throw 'Visual Studio with the x64 MSVC toolchain could not be located.'
-          }name: Windows Native Build
+name: Windows Native Build
 
 on:
   workflow_dispatch:
@@ -137,10 +111,32 @@ jobs:
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           if (-not (Test-Path $vswhere)) { throw 'vswhere.exe was not found on the runner.' }
 
-          $vsInstall = & $vswhere -latest -products '*' `
-            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
-            -property installationPath | Select-Object -First 1
-          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($vsInstall)) {
+          # Discover VS 2022 from the runner installation directory.
+          # Fall back to vswhere without a component requirement filter.
+          $vsCandidates = @()
+          $vsRoot = Join-Path $env:ProgramFiles 'Microsoft Visual Studio/2022'
+
+          if (Test-Path $vsRoot) {
+            $vsCandidates += Get-ChildItem -LiteralPath $vsRoot -Directory |
+              Select-Object -ExpandProperty FullName
+          }
+
+          $vsWhereCandidates = @(& $vswhere -latest -products '*' -property installationPath 2>$null)
+          if ($LASTEXITCODE -eq 0) {
+            $vsCandidates += $vsWhereCandidates
+          }
+
+          $vsInstall = $vsCandidates |
+            Select-Object -Unique |
+            Where-Object {
+              (Test-Path (Join-Path $_ 'Common7/Tools/Launch-VsDevShell.ps1')) -and
+              (Test-Path (Join-Path $_ 'VC/Tools/MSVC'))
+            } |
+            Select-Object -First 1
+
+          if ([string]::IsNullOrWhiteSpace($vsInstall)) {
+            Write-Host 'Visual Studio candidates:'
+            $vsCandidates | ForEach-Object { Write-Host $_ }
             throw 'Visual Studio with the x64 MSVC toolchain could not be located.'
           }
 
