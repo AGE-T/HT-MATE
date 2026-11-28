@@ -1,4 +1,8 @@
 # Griffin PowerMate Native
+## Application Screenshot
+
+![Griffin PowerMate Control Center](docs/images/download.png)
+
 
 A native Windows controller for the **Griffin PowerMate** USB knob. The application combines a C++ device engine with a Tauri 2 desktop interface. It is designed to provide configurable knob gestures, per-application profiles, system audio controls, and LED behaviour without depending on the earlier Java or Python implementations.
 
